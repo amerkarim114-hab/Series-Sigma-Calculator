@@ -1,0 +1,12 @@
+{
+  "name": "amer-karim-series-sigma",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sigma notation, arithmetic and geometric series and partial sums, by Amer Karim",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test",
+    "verify": "python3 verify.py"
+  },
+  "author": "Amer Karim"
+}
