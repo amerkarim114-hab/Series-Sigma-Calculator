@@ -1,82 +1,123 @@
+/**
+ * Series and sigma sums: closed forms for polynomial terms, arithmetic and geometric series,
+ * and the partial sums that build up. No page code here.
+ */
 (function (root, factory) {
-  var api = factory();
+  const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
-  root.SigmaLib = api;
+  else root.SigmaLib = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
-  function fin(x) { return typeof x === 'number' && isFinite(x); }
-  function intOk(n) { return fin(n) && Math.floor(n) === n; }
+  const MAX_TERMS = 100001;
+  const MAX_PARTIALS = 200;
 
-  function s1(N) { return N * (N + 1) / 2; }
-  function s2(N) { return N * (N + 1) * (2 * N + 1) / 6; }
-  function s3(N) { return Math.pow(N * (N + 1) / 2, 2); }
-
-  // c = [c0, c1, c2, c3] for c0 + c1 n + c2 n^2 + c3 n^3
-  function closed(c, a, b) {
-    function S(N) {
-      if (N <= 0) return 0;
-      return c[0] * N + c[1] * s1(N) + c[2] * s2(N) + c[3] * s3(N);
+  function assertNumbers(values) {
+    for (const value of values) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) throw new RangeError('INVALID_INPUT');
     }
-    return S(b) - S(a - 1);
   }
 
-  function direct(c, a, b) {
-    var s = 0, n;
-    for (n = a; n <= b; n++) s += c[0] + c[1] * n + c[2] * n * n + c[3] * n * n * n;
-    return s;
+  function assertWhole(value) {
+    if (Math.floor(value) !== value) throw new RangeError('INVALID_INPUT');
   }
 
-  function sigma(c, a, b) {
-    if (!fin(a) || !fin(b) || !intOk(a) || !intOk(b)) return { ok: false, reason: 'The first and last index must be whole numbers.' };
-    if (b < a) return { ok: false, reason: 'The last index must be at least the first index.' };
-    if (b - a > 100000) return { ok: false, reason: 'That is more than 100 001 terms. Try a smaller range.' };
-    for (var i = 0; i < 4; i++) if (!fin(c[i])) return { ok: false, reason: 'Every coefficient must be a number (use 0 when a power is missing).' };
-    var exact = closed(c, a, b);
-    var counted = b - a + 1;
-    var check = counted <= 5000 ? direct(c, a, b) : null;
-    return { ok: true, exact: exact, counted: counted, check: check, matches: check === null ? null : Math.abs(check - exact) <= 1e-6 * Math.max(1, Math.abs(exact)) };
+  const sum1 = n => n * (n + 1) / 2;
+  const sum2 = n => n * (n + 1) * (2 * n + 1) / 6;
+  const sum3 = n => Math.pow(n * (n + 1) / 2, 2);
+
+  /** Sum of c0 + c1 n + c2 n^2 + c3 n^3 from the first index to the last, by closed form. */
+  function closedForm(coefficients, first, last) {
+    const upto = n => {
+      if (n <= 0) return 0;
+      return coefficients[0] * n + coefficients[1] * sum1(n) + coefficients[2] * sum2(n) + coefficients[3] * sum3(n);
+    };
+    return upto(last) - upto(first - 1);
   }
 
-  function arithmetic(a1, d, n) {
-    if (!fin(a1) || !fin(d) || !intOk(n) || n < 1) return { ok: false, reason: 'First term and difference must be numbers, and n a whole number of at least 1.' };
-    var last = a1 + (n - 1) * d;
-    return { ok: true, last: last, sum: n * (a1 + last) / 2, mean: (a1 + last) / 2 };
+  /** The same sum term by term, to check the closed form. */
+  function termByTerm(coefficients, first, last) {
+    let total = 0;
+    for (let n = first; n <= last; n += 1) {
+      total += coefficients[0] + coefficients[1] * n + coefficients[2] * n * n + coefficients[3] * n * n * n;
+    }
+    return total;
   }
 
-  function geometric(a1, r, n) {
-    if (!fin(a1) || !fin(r) || !intOk(n) || n < 1) return { ok: false, reason: 'First term and ratio must be numbers, and n a whole number of at least 1.' };
-    var last = a1 * Math.pow(r, n - 1);
-    var sum = Math.abs(r - 1) < 1e-12 ? a1 * n : a1 * (1 - Math.pow(r, n)) / (1 - r);
-    var inf = Math.abs(r) < 1 ? a1 / (1 - r) : null;
-    return { ok: true, last: last, sum: sum, infinite: inf, converges: Math.abs(r) < 1 };
+  function sigma(coefficients, first, last) {
+    assertNumbers([...coefficients, first, last]);
+    if (coefficients.length !== 4) throw new RangeError('INVALID_INPUT');
+    assertWhole(first);
+    assertWhole(last);
+    if (last < first) throw new RangeError('BAD_RANGE');
+    if (last - first + 1 > MAX_TERMS) throw new RangeError('TOO_MANY_TERMS');
+    const exact = closedForm(coefficients, first, last);
+    const counted = last - first + 1;
+    const check = termByTerm(coefficients, first, last);
+    const matches = Math.abs(check - exact) <= 1e-6 * Math.max(1, Math.abs(exact));
+    return { exact, counted, check, matches };
   }
 
-  function partial(c, a, b, step) {
-    step = step && step > 0 ? Math.floor(step) : 1;
-    var rows = [], running = 0, n;
-    for (n = a; n <= b; n += step) {
-      var t = c[0] + c[1] * n + c[2] * n * n + c[3] * n * n * n;
-      running += t;
-      rows.push({ n: n, term: t, running: running });
-      if (rows.length >= 60) break;
+  function arithmetic(first, difference, terms) {
+    assertNumbers([first, difference, terms]);
+    assertWhole(terms);
+    if (terms < 1) throw new RangeError('INVALID_INPUT');
+    const last = first + (terms - 1) * difference;
+    return { last, sum: terms * (first + last) / 2, mean: (first + last) / 2 };
+  }
+
+  function geometric(first, ratio, terms) {
+    assertNumbers([first, ratio, terms]);
+    assertWhole(terms);
+    if (terms < 1) throw new RangeError('INVALID_INPUT');
+    const last = first * Math.pow(ratio, terms - 1);
+    const sum = Math.abs(ratio - 1) < 1e-12 ? first * terms : first * (1 - Math.pow(ratio, terms)) / (1 - ratio);
+    const converges = Math.abs(ratio) < 1;
+    return { last, sum, converges, infinite: converges ? first / (1 - ratio) : 0 };
+  }
+
+  /** Partial sums after each step, for the table and the chart. */
+  function partialSums(coefficients, first, last, step) {
+    assertNumbers([...coefficients, first, last, step]);
+    assertWhole(first);
+    assertWhole(last);
+    assertWhole(step);
+    if (step < 1) throw new RangeError('INVALID_INPUT');
+    if (last < first) throw new RangeError('BAD_RANGE');
+    if (last - first + 1 > MAX_TERMS) throw new RangeError('TOO_MANY_TERMS');
+    const rows = [];
+    let total = 0;
+    for (let n = first; n <= last; n += 1) {
+      const term = coefficients[0] + coefficients[1] * n + coefficients[2] * n * n + coefficients[3] * n * n * n;
+      total += term;
+      if ((n - first) % step === 0 || n === last) rows.push({ n, term, total });
+      if (rows.length >= MAX_PARTIALS) break;
     }
     return rows;
   }
 
-  // "2n^2 - 3n + 1" -> coefficients, for display and for a quick check of a typed formula.
-  function polyText(c) {
-    var names = ['', 'n', 'n²', 'n³'], out = '';
-    for (var i = 3; i >= 0; i--) {
-      var v = Math.round(c[i] * 1e6) / 1e6;
-      if (v === 0) continue;
-      var mag = Math.abs(v), head;
-      if (i === 0) head = String(mag);
-      else if (mag === 1) head = names[i];
-      else head = String(mag) + names[i];
-      if (out === '') out = (v < 0 ? '−' : '') + head;
-      else out += (v < 0 ? ' − ' : ' + ') + head;
+  /** One entry point for every language: mode, numbers in, array of numbers out. */
+  function calculate(mode, values) {
+    assertNumbers(values);
+    if (mode === 'sigma') {
+      if (values.length !== 6) throw new RangeError('INVALID_INPUT');
+      const result = sigma(values.slice(0, 4), values[4], values[5]);
+      return [result.exact, result.counted, result.matches ? 1 : 0];
     }
-    return out === '' ? '0' : out;
+    if (mode === 'arith') {
+      if (values.length !== 3) throw new RangeError('INVALID_INPUT');
+      const result = arithmetic(values[0], values[1], values[2]);
+      return [result.last, result.sum, result.mean];
+    }
+    if (mode === 'geo') {
+      if (values.length !== 3) throw new RangeError('INVALID_INPUT');
+      const result = geometric(values[0], values[1], values[2]);
+      return [result.last, result.sum, result.converges ? 1 : 0, result.infinite];
+    }
+    if (mode === 'partials') {
+      if (values.length !== 7) throw new RangeError('INVALID_INPUT');
+      return partialSums(values.slice(0, 4), values[4], values[5], values[6]).map(row => row.total);
+    }
+    throw new RangeError('UNKNOWN_MODE');
   }
 
-  return { closed: closed, direct: direct, sigma: sigma, arithmetic: arithmetic, geometric: geometric, partial: partial, polyText: polyText };
+  return { MAX_TERMS, sum1, sum2, sum3, closedForm, termByTerm, sigma, arithmetic, geometric, partialSums, calculate };
 });
